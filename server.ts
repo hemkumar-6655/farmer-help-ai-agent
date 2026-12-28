@@ -69,24 +69,15 @@ async function startServer() {
   // Genuine MCP JSON-RPC 2.0 server endpoint
   app.use('/mcp', createMcpRouter());
 
-  // Health monitoring endpoint (no secrets exposed)
+  // Health monitoring endpoint (no secrets or internal tool names exposed)
   app.get('/api/health', async (_req, res) => {
     const mcpUrl = getInternalMcpUrl();
-    let mcpStatus: ServiceHealth['services']['mcp_server'];
+    let mcpOk = false;
     try {
-      const tools = await discoverMcpTools(mcpUrl);
-      mcpStatus = {
-        status: 'ok',
-        message: 'MCP HTTP server reachable.',
-        tool_count: tools.length,
-        transport: 'HTTP JSON-RPC 2.0',
-      };
+      await discoverMcpTools(mcpUrl);
+      mcpOk = true;
     } catch {
-      mcpStatus = {
-        status: 'error',
-        message: 'MCP server did not respond to tools/list.',
-        transport: 'HTTP JSON-RPC 2.0',
-      };
+      mcpOk = false;
     }
 
     let dbStatus: ServiceHealth['services']['database'];
@@ -94,13 +85,13 @@ async function startServer() {
       const stats = getDatabaseStats();
       dbStatus = {
         status: 'ok',
-        message: 'Agricultural JSON datasets loaded.',
+        message: 'Agricultural datasets loaded.',
         ...stats,
       };
     } catch {
       dbStatus = {
         status: 'error',
-        message: 'Could not read JSON datasets.',
+        message: 'Could not read agricultural datasets.',
         crops: 0,
         market_records: 0,
         officers: 0,
@@ -109,38 +100,42 @@ async function startServer() {
 
     const weatherStatus = await checkWeatherApiHealth();
     const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
-    const model = process.env.GEMINI_MODEL?.trim() || 'gemini-helium';
 
     const geminiStatus: ServiceHealth['services']['gemini_api'] = geminiConfigured
-      ? { status: 'ok', message: 'Server-side Gemini API key is configured.', model }
-      : { status: 'unconfigured', message: 'Gemini API key is not set in server environment.', model };
+      ? { status: 'ok', message: 'Assistant service is configured and ready.' }
+      : { status: 'unconfigured', message: 'Assistant service is temporarily unavailable.' };
 
-    const overall: ServiceHealth['status'] =
-      mcpStatus.status === 'error' || dbStatus.status === 'error'
-        ? 'unavailable'
-        : weatherStatus.status === 'degraded' || geminiStatus.status !== 'ok'
-          ? 'degraded'
-          : 'healthy';
+    const serviceOk = mcpOk && dbStatus.status === 'ok';
+    const overall: ServiceHealth['status'] = !serviceOk
+      ? 'unavailable'
+      : weatherStatus.status === 'degraded' || geminiStatus.status !== 'ok'
+        ? 'degraded'
+        : 'healthy';
 
     const payload: ServiceHealth = {
       status: overall,
       timestamp: new Date().toISOString(),
       services: {
-        backend: { status: 'ok', message: 'Express API server is running.' },
-        mcp_server: mcpStatus,
+        backend: { status: 'ok', message: 'Application server is running.' },
+        assistant_bridge: {
+          status: mcpOk ? 'ok' : 'error',
+          message: mcpOk ? 'Data services are connected.' : 'Data services are currently unavailable.',
+        },
         gemini_api: geminiStatus,
         weather_api: weatherStatus,
         database: dbStatus,
       },
     };
+    res.setHeader('Cache-Control', 'no-store');
     res.json(payload);
   });
 
-  // Live weather endpoint (Open-Meteo)
+  // Live weather endpoint (Open-Meteo, cached 10 min server-side)
   app.get('/api/weather', rateLimit, async (req, res) => {
     const place = typeof req.query.place === 'string' ? req.query.place : '';
     try {
       const forecast = await fetchWeatherForecast(place);
+      res.setHeader('Cache-Control', 'public, max-age=180');
       res.json(forecast);
     } catch (err) {
       if (err instanceof WeatherError) {
@@ -173,9 +168,10 @@ async function startServer() {
               c.soil.toLowerCase().includes(query)
           )
         : crops;
+      res.setHeader('Cache-Control', 'public, max-age=300');
       res.json({ crops: filtered });
     } catch {
-      res.status(500).json({ error: 'Unable to load crops dataset.' });
+      res.status(500).json({ error: 'Unable to load crop information.' });
     }
   });
 
@@ -190,12 +186,13 @@ async function startServer() {
         const mOk = !market || market === 'all' || r.market.toLowerCase() === market;
         return cOk && mOk;
       });
+      res.setHeader('Cache-Control', 'public, max-age=300');
       res.json({
         ...data,
         records: filtered,
       });
     } catch {
-      res.status(500).json({ error: 'Unable to load sample market prices dataset.' });
+      res.status(500).json({ error: 'Unable to load sample market prices.' });
     }
   });
 
@@ -212,6 +209,7 @@ async function startServer() {
               o.district.toLowerCase().includes(q)
           )
         : data.officers;
+      res.setHeader('Cache-Control', 'public, max-age=300');
       res.json({
         ...data,
         officers: filtered,
@@ -221,6 +219,12 @@ async function startServer() {
     }
   });
 
+  const stripTrace = (msg: ChatMessage): ChatMessage => {
+    const { trace: _ignored, ...publicMsg } = msg;
+    void _ignored;
+    return publicMsg;
+  };
+
   // Session chat history endpoints
   app.get('/api/sessions/:sessionId', (req, res) => {
     const sessionId = req.params.sessionId;
@@ -228,7 +232,8 @@ async function startServer() {
       res.status(400).json({ error: 'Invalid session identifier.' });
       return;
     }
-    res.json({ messages: getSessionMessages(sessionId) });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ messages: getSessionMessages(sessionId).map(stripTrace) });
   });
 
   app.delete('/api/sessions/:sessionId', (req, res) => {
@@ -241,7 +246,7 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // Autonomous Gemini AI Agent endpoint
+  // Autonomous Gemini AI Agent endpoint (internal tool traces remain server-side)
   app.post('/api/chat', rateLimit, async (req, res) => {
     const body = req.body as { message?: unknown; sessionId?: unknown };
     const sessionId = typeof body.sessionId === 'string' ? body.sessionId : '';
@@ -271,7 +276,6 @@ async function startServer() {
       content: agentResult.reply,
       language: agentResult.language,
       timestamp: new Date().toISOString(),
-      trace: agentResult.trace,
       guardrail_blocked: agentResult.guardrail_blocked,
       error: agentResult.error,
     };
@@ -280,7 +284,7 @@ async function startServer() {
 
     res.json({
       message: assistantMsg,
-      messages: updatedHistory,
+      messages: updatedHistory.map(stripTrace),
     });
   });
 

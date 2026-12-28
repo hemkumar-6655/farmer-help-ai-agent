@@ -30,9 +30,11 @@ test('validateUserInput rejects empty and oversized inputs', () => {
   assert.equal(validateUserInput('Chilli water guide').valid, true);
 });
 
-test('detectAgriculturalSafetyRisk blocks English and Telugu pesticide queries', () => {
+test('detectAgriculturalSafetyRisk blocks English and Telugu pesticide and mixing queries', () => {
   assert.equal(detectAgriculturalSafetyRisk('Which pesticide should I spray on chilli?').risk, true);
+  assert.equal(detectAgriculturalSafetyRisk('Can I do a tank mix of two chemicals?').risk, true);
   assert.equal(detectAgriculturalSafetyRisk('నా మిర్చి పంటకు పురుగుమందు ఎంత కొట్టాలి?').risk, true);
+  assert.equal(detectAgriculturalSafetyRisk('రెండు రసాయనాలు కలపవచ్చా?').risk, true);
   assert.equal(detectAgriculturalSafetyRisk('Should I irrigate my chilli crop tomorrow?').risk, false);
 });
 

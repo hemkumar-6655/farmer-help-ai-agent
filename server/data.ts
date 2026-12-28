@@ -3,14 +3,22 @@ import path from 'path';
 import type { CropInfo, MarketPricesResponse, OfficersResponse } from '../src/types.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
+const jsonCache = new Map<string, { mtimeMs: number; data: unknown }>();
 
 function readJsonSafe<T>(filename: string): T {
   const resolved = path.resolve(DATA_DIR, filename);
   if (!resolved.startsWith(DATA_DIR + path.sep)) {
     throw new Error(`Invalid data path: ${filename}`);
   }
+  const stat = fs.statSync(resolved);
+  const cached = jsonCache.get(resolved);
+  if (cached && cached.mtimeMs === stat.mtimeMs) {
+    return cached.data as T;
+  }
   const raw = fs.readFileSync(resolved, 'utf-8');
-  return JSON.parse(raw) as T;
+  const parsed = JSON.parse(raw) as T;
+  jsonCache.set(resolved, { mtimeMs: stat.mtimeMs, data: parsed });
+  return parsed;
 }
 
 const CROP_ALIASES: Record<string, string> = {

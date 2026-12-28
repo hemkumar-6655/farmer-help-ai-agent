@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CloudRain,
   Droplets,
@@ -12,6 +12,8 @@ import type { WeatherResult } from '../types';
 import { formatDateTime } from '../utils/session';
 
 const QUICK_TOWNS = ['Narasaraopet', 'Guntur', 'Tenali', 'Vijayawada'];
+const CLIENT_WEATHER_CACHE = new Map<string, { expiresAt: number; data: WeatherResult }>();
+const CLIENT_TTL_MS = 5 * 60 * 1000;
 
 export function WeatherPage() {
   const [query, setQuery] = useState('Narasaraopet');
@@ -19,8 +21,9 @@ export function WeatherPage() {
   const [weather, setWeather] = useState<WeatherResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<{ en: string; te?: string } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const loadWeather = async (place: string) => {
+  const loadWeather = useCallback(async (place: string) => {
     const trimmed = place.trim();
     if (!trimmed) {
       setError({
@@ -29,10 +32,25 @@ export function WeatherPage() {
       });
       return;
     }
+
+    const cacheKey = trimmed.toLowerCase();
+    const cached = CLIENT_WEATHER_CACHE.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      setError(null);
+      setWeather(cached.data);
+      return;
+    }
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/weather?place=${encodeURIComponent(trimmed)}`);
+      const res = await fetch(`/api/weather?place=${encodeURIComponent(trimmed)}`, {
+        signal: controller.signal,
+      });
       const data = await res.json();
       if (!res.ok) {
         setWeather(null);
@@ -42,21 +60,29 @@ export function WeatherPage() {
         });
         return;
       }
-      setWeather(data as WeatherResult);
-    } catch {
+      const typed = data as WeatherResult;
+      CLIENT_WEATHER_CACHE.set(cacheKey, { expiresAt: Date.now() + CLIENT_TTL_MS, data: typed });
+      setWeather(typed);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
       setWeather(null);
       setError({
         en: 'Network error while reaching the weather service.',
         te: 'వాతావరణ సేవతో కనెక్ట్ కాలేకపోయాము.',
       });
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
     void loadWeather('Narasaraopet');
-  }, []);
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, [loadWeather]);
 
   const activeDay = weather ? (dayTab === 'today' ? weather.today : weather.tomorrow) : null;
 

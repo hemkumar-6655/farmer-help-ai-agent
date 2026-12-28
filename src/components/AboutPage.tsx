@@ -49,28 +49,23 @@ export function AboutPage() {
           About Farmer Helper
         </h2>
         <p className="text-sm text-[#344A3C] leading-relaxed max-w-3xl">
-          Farmer Helper is a bilingual (Telugu and English) smart agriculture assistant built for
-          Problem Statement 7 of the Agentic AI Workshop. It combines live Open-Meteo weather
-          forecasts, structured crop growing guides, sample market prices, and fictional officer
-          demonstration records behind a real Model Context Protocol (MCP) tool server and
-          independent safety guardrails.
+          Farmer Helper is a bilingual (Telugu and English) smart agriculture assistant designed to
+          help farmers make better daily decisions. It brings together live weather forecasts,
+          practical crop growing guides, sample market price references, and demonstration
+          agriculture officer contacts in one easy-to-use place.
         </p>
       </section>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <section className="bg-white border border-[#DDE5DD] rounded-xl p-6 space-y-3">
           <h3 className="font-display text-lg font-semibold text-[#14231A]">
-            How MCP &amp; Gemini Tool Selection Work
+            How Farmer Helper Assists You
           </h3>
           <p className="text-sm text-[#344A3C] leading-relaxed">
-            When you send a message in AI Chat, the backend connects to the MCP server endpoint
-            over HTTP JSON-RPC 2.0, discovers the four available tool schemas dynamically
-            (<code className="font-mono text-xs bg-[#F3F6F3] px-1 py-0.5 rounded">get_weather</code>,{' '}
-            <code className="font-mono text-xs bg-[#F3F6F3] px-1 py-0.5 rounded">get_crop_info</code>,{' '}
-            <code className="font-mono text-xs bg-[#F3F6F3] px-1 py-0.5 rounded">get_market_price</code>,{' '}
-            <code className="font-mono text-xs bg-[#F3F6F3] px-1 py-0.5 rounded">find_officer</code>),
-            and gives those schemas to Gemini. Gemini independently chooses which tool or
-            combination of tools to invoke without hardcoded routing rules.
+            Ask questions naturally in Telugu or English — whether you want tomorrow&apos;s rainfall
+            forecast for your town, irrigation timing for a specific crop, sample market rates, or
+            an officer contact for your mandal. Farmer Helper combines relevant information into a
+            clear, practical answer without requiring any technical commands.
           </p>
         </section>
 
@@ -82,11 +77,11 @@ export function AboutPage() {
             </h3>
           </div>
           <ul className="text-sm text-[#344A3C] space-y-2 list-disc pl-5 leading-relaxed">
-            <li>Never recommends pesticide names, dosages, or chemical spraying instructions.</li>
-            <li>Automatically detects pesticide queries and refers farmers to an agriculture officer.</li>
-            <li>Blocks prompt injection and secret-extraction attempts before tool execution.</li>
+            <li>Never recommends pesticide names, dosages, or chemical-mixing instructions.</li>
+            <li>Detects chemical or pest-control questions and refers farmers to an agriculture officer.</li>
+            <li>Protects against misleading prompts and keeps credentials strictly server-side.</li>
             <li>Never guarantees crop yield or farm profit.</li>
-            <li>Validates outputs so API keys stay strictly server-side.</li>
+            <li>Clearly labels sample prices and fictional demonstration records.</li>
           </ul>
         </section>
 
@@ -96,11 +91,12 @@ export function AboutPage() {
           </h3>
           <ul className="text-sm text-[#344A3C] space-y-2 list-disc pl-5 leading-relaxed">
             <li>
-              <strong>Weather forecasts:</strong> Retrieved live from Open-Meteo Geocoding and
-              Forecast APIs with timestamps and graceful error handling.
+              <strong>Weather forecasts:</strong> Retrieved live from Open-Meteo with timestamps and
+              clear error messages if a location is unavailable.
             </li>
             <li>
-              <strong>Crop information:</strong> Loaded from <code className="font-mono text-xs">data/crops.json</code> covering 6 crops.
+              <strong>Crop information:</strong> Curated reference guide covering six major crops in
+              English and Telugu.
             </li>
             <li>
               <strong>Market prices:</strong> Sample demonstration prices only — never represented
@@ -118,10 +114,9 @@ export function AboutPage() {
             Privacy &amp; Sessions
           </h3>
           <p className="text-sm text-[#344A3C] leading-relaxed">
-            No account registration is required for the public assistant. Each browser uses an
-            isolated random session identifier so one farmer&apos;s chat history is not shown to
-            another, and you can clear your conversation at any time from the AI Chat page.
-            All API credentials remain strictly on the server.
+            No account registration is required. Each browser uses an isolated session identifier so
+            one farmer&apos;s chat history is kept separate from another&apos;s, and you can clear
+            your conversation at any time from the AI Chat page.
           </p>
         </section>
       </div>
@@ -134,7 +129,7 @@ export function AboutPage() {
               Live Service Status
             </h3>
             <p className="text-xs text-[#54685B]">
-              {health ? `Checked ${formatDateTime(health.timestamp)}` : 'Live health check via /api/health'}
+              {health ? `Checked ${formatDateTime(health.timestamp)}` : 'Live availability check'}
             </p>
           </div>
           <button
@@ -152,7 +147,7 @@ export function AboutPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <div className="p-3.5 rounded-lg bg-[#F7F9F7] border border-[#E6ECE6] space-y-1">
               <div className="flex items-center justify-between text-xs font-semibold text-[#14231A]">
-                <span>Backend API</span>
+                <span>Application Service</span>
                 {renderStatusIcon(health.services.backend.status)}
               </div>
               <div className="text-xs text-[#54685B]">{health.services.backend.message}</div>
@@ -160,19 +155,15 @@ export function AboutPage() {
 
             <div className="p-3.5 rounded-lg bg-[#F7F9F7] border border-[#E6ECE6] space-y-1">
               <div className="flex items-center justify-between text-xs font-semibold text-[#14231A]">
-                <span>MCP Tool Server</span>
-                {renderStatusIcon(health.services.mcp_server.status)}
+                <span>Data Bridge</span>
+                {renderStatusIcon(health.services.assistant_bridge.status)}
               </div>
-              <div className="text-xs text-[#54685B]">
-                {health.services.mcp_server.tool_count !== undefined
-                  ? `${health.services.mcp_server.tool_count} tools · ${health.services.mcp_server.transport}`
-                  : health.services.mcp_server.message}
-              </div>
+              <div className="text-xs text-[#54685B]">{health.services.assistant_bridge.message}</div>
             </div>
 
             <div className="p-3.5 rounded-lg bg-[#F7F9F7] border border-[#E6ECE6] space-y-1">
               <div className="flex items-center justify-between text-xs font-semibold text-[#14231A]">
-                <span>Gemini AI Agent</span>
+                <span>AI Assistant</span>
                 {renderStatusIcon(health.services.gemini_api.status)}
               </div>
               <div className="text-xs text-[#54685B]">{health.services.gemini_api.message}</div>
@@ -180,7 +171,7 @@ export function AboutPage() {
 
             <div className="p-3.5 rounded-lg bg-[#F7F9F7] border border-[#E6ECE6] space-y-1">
               <div className="flex items-center justify-between text-xs font-semibold text-[#14231A]">
-                <span>Open-Meteo Weather</span>
+                <span>Live Weather</span>
                 {renderStatusIcon(health.services.weather_api.status)}
               </div>
               <div className="text-xs text-[#54685B]">{health.services.weather_api.message}</div>
@@ -188,7 +179,7 @@ export function AboutPage() {
 
             <div className="p-3.5 rounded-lg bg-[#F7F9F7] border border-[#E6ECE6] space-y-1">
               <div className="flex items-center justify-between text-xs font-semibold text-[#14231A]">
-                <span>JSON Datasets</span>
+                <span>Crop &amp; Market Data</span>
                 {renderStatusIcon(health.services.database.status)}
               </div>
               <div className="text-xs text-[#54685B] tabular-nums">

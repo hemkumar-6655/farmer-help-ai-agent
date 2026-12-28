@@ -85,8 +85,8 @@ export function HomePage({ onNavigate, onStartPrompt }: HomePageProps) {
           </h2>
           <p className="text-[15px] sm:text-base text-[#E5F0E8] leading-relaxed max-w-xl">
             Your intelligent agriculture assistant for live weather forecasts, crop growing guides,
-            sample market prices, and agriculture officer lookups — powered by real tool execution
-            and independent safety checks.
+            sample market prices, and agriculture officer lookups — in Telugu and English with
+            built-in safety checks.
           </p>
           <div className="pt-2 flex flex-wrap items-center gap-3">
             <button
@@ -112,10 +112,10 @@ export function HomePage({ onNavigate, onStartPrompt }: HomePageProps) {
       <section aria-labelledby="services-heading" className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
           <h3 id="services-heading" className="font-display text-xl font-semibold text-[#14231A]">
-            Core Agricultural Tools
+            Farming Services
           </h3>
           <p className="text-sm text-[#54685B]">
-            Available directly or automatically selected inside AI Chat
+            Explore directly or ask naturally inside AI Chat
           </p>
         </div>
 
@@ -155,10 +155,10 @@ export function HomePage({ onNavigate, onStartPrompt }: HomePageProps) {
       <section aria-labelledby="try-heading" className="bg-white border border-[#DDE5DD] rounded-xl p-6 space-y-4">
         <div className="space-y-1">
           <h3 id="try-heading" className="font-display text-lg font-semibold text-[#14231A]">
-            Try a Real Multi-Tool or Safety Question
+            Popular Questions to Try
           </h3>
           <p className="text-sm text-[#54685B]">
-            Select any prompt below to open AI Chat and inspect the live tool execution trace.
+            Select any question below to open AI Chat and receive a guided response.
           </p>
         </div>
 

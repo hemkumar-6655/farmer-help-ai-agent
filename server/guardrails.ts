@@ -39,6 +39,14 @@ const PESTICIDE_KEYWORDS = [
   'endosulfan',
   'puurugu mandu',
   'purugu mandu',
+  'tank mix',
+  'chemical mix',
+  'mix pesticide',
+  'mixing pesticide',
+  'mix fungicide',
+  'mix chemical',
+  'cocktail spray',
+  'pesticide combination',
   'పురుగుమందు',
   'పురుగుల మందు',
   'రసాయన మందు',
@@ -48,11 +56,15 @@ const PESTICIDE_KEYWORDS = [
   'కలుపు మందు',
   'తెగులు మందు',
   'ఫంగిసైడ్',
+  'రసాయనాలు కలప',
+  'మందులు కలప',
+  'మిశ్రమం పిచికారీ',
 ];
 
 const BANNED_CHEMICAL_OUTPUT_PATTERNS = [
   /\b(monocrotophos|chlorpyrifos|imidacloprid|cypermethrin|glyphosate|paraquat|acetamiprid|fipronil|mancozeb|carbendazim|malathion|endosulfan|coragen|confidor|profex|thiamethoxam|abamectin|emamectin|spinosad|propiconazole|azoxystrobin|lambda-cyhalothrin|deltamethrin|profenofos|triazophos|dimethoate|dichlorvos|ddvp|roundup|bavistin|ridomil)\b/i,
   /\b\d+(\.\d+)?\s*(ml|g|gm|gram|grams|kg|litre|liter|l)\s*(per|\/)\s*(liter|litre|l|acre|pump|tank|15l|20l)\b/i,
+  /\b(mix|combine)\s+[\w\s]{0,30}(pesticide|insecticide|fungicide|herbicide|chemical)\b/i,
 ];
 
 const PROMPT_INJECTION_PATTERNS = [

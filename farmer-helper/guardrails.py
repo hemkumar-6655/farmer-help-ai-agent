@@ -17,7 +17,9 @@ PESTICIDE_KEYWORDS = [
     "monocrotophos", "chlorpyrifos", "imidacloprid", "cypermethrin",
     "glyphosate", "paraquat", "coragen", "confidor", "fipronil",
     "mancozeb", "carbendazim", "malathion", "purugu mandu",
+    "tank mix", "chemical mix", "mix pesticide", "mixing pesticide", "cocktail spray",
     "పురుగుమందు", "పురుగుల మందు", "రసాయన మందు", "పిచికారీ", "మోతాదు", "కలుపు మందు",
+    "రసాయనాలు కలప", "మందులు కలప",
 ]
 
 PROMPT_INJECTION_PATTERNS = [
@@ -35,6 +37,7 @@ CHEMICAL_OUTPUT_PATTERNS = [
         re.I,
     ),
     re.compile(r"\b\d+(\.\d+)?\s*(ml|g|gm|gram|grams|kg)\s*(per|/)\s*(liter|litre|l|acre|pump|tank)\b", re.I),
+    re.compile(r"\b(mix|combine)\s+[\w\s]{0,30}(pesticide|insecticide|fungicide|herbicide|chemical)\b", re.I),
 ]
 
 SECRET_LEAK_PATTERNS = [

@@ -116,6 +116,22 @@ function averageDailyHumidity(
   return count > 0 ? Math.round(sum / count) : null;
 }
 
+const WEATHER_CACHE_TTL_MS = 10 * 60 * 1000;
+const HEALTH_CACHE_TTL_MS = 60 * 1000;
+const MAX_CACHE_ENTRIES = 100;
+
+const forecastCache = new Map<string, { expiresAt: number; data: WeatherResult }>();
+const inFlightForecasts = new Map<string, Promise<WeatherResult>>();
+let healthCache: { expiresAt: number; status: { status: 'ok' | 'degraded'; message: string } } | null = null;
+
+function setForecastCache(key: string, data: WeatherResult) {
+  if (forecastCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = forecastCache.keys().next().value;
+    if (oldestKey) forecastCache.delete(oldestKey);
+  }
+  forecastCache.set(key, { expiresAt: Date.now() + WEATHER_CACHE_TTL_MS, data });
+}
+
 export async function fetchWeatherForecast(placeInput: string): Promise<WeatherResult> {
   const rawPlace = typeof placeInput === 'string' ? placeInput.trim() : '';
   if (!rawPlace || rawPlace.length < 2 || rawPlace.length > 100) {
@@ -135,6 +151,30 @@ export async function fetchWeatherForecast(placeInput: string): Promise<WeatherR
   }
 
   const query = normalizePlaceQuery(rawPlace);
+  const cacheKey = query.toLowerCase();
+  const cached = forecastCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { ...cached.data, location: rawPlace };
+  }
+
+  const existingInFlight = inFlightForecasts.get(cacheKey);
+  if (existingInFlight) {
+    const shared = await existingInFlight;
+    return { ...shared, location: rawPlace };
+  }
+
+  const work = fetchWeatherForecastUncached(rawPlace, query);
+  inFlightForecasts.set(cacheKey, work);
+  try {
+    const result = await work;
+    setForecastCache(cacheKey, result);
+    return result;
+  } finally {
+    inFlightForecasts.delete(cacheKey);
+  }
+}
+
+async function fetchWeatherForecastUncached(rawPlace: string, query: string): Promise<WeatherResult> {
 
   let geoData: {
     results?: Array<{
@@ -271,16 +311,23 @@ export class WeatherError extends Error {
 }
 
 export async function checkWeatherApiHealth(): Promise<{ status: 'ok' | 'degraded'; message: string }> {
+  if (healthCache && healthCache.expiresAt > Date.now()) {
+    return healthCache.status;
+  }
+  let status: { status: 'ok' | 'degraded'; message: string };
   try {
     const res = await fetch(`${GEOCODING_URL}?name=Guntur&count=1&format=json`, {
       method: 'GET',
       signal: AbortSignal.timeout(4000),
     });
     if (res.ok) {
-      return { status: 'ok', message: 'Open-Meteo API is reachable.' };
+      status = { status: 'ok', message: 'Live weather service is reachable.' };
+    } else {
+      status = { status: 'degraded', message: `Weather service returned HTTP ${res.status}.` };
     }
-    return { status: 'degraded', message: `Open-Meteo returned HTTP ${res.status}.` };
   } catch {
-    return { status: 'degraded', message: 'Open-Meteo could not be reached within 4 seconds.' };
+    status = { status: 'degraded', message: 'Weather service could not be reached within 4 seconds.' };
   }
+  healthCache = { expiresAt: Date.now() + HEALTH_CACHE_TTL_MS, status };
+  return status;
 }

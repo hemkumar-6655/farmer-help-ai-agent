@@ -119,8 +119,8 @@ export interface ServiceHealth {
   timestamp: string;
   services: {
     backend: { status: 'ok'; message: string };
-    mcp_server: { status: 'ok' | 'error'; message: string; tool_count?: number; transport: string };
-    gemini_api: { status: 'ok' | 'unconfigured' | 'error'; message: string; model: string };
+    assistant_bridge: { status: 'ok' | 'error'; message: string };
+    gemini_api: { status: 'ok' | 'unconfigured' | 'error'; message: string };
     weather_api: { status: 'ok' | 'degraded'; message: string };
     database: { status: 'ok' | 'error'; message: string; crops: number; market_records: number; officers: number };
   };
