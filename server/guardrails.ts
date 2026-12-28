@@ -184,15 +184,59 @@ export function detectAgriculturalSafetyRisk(text: string): {
   return { risk: false };
 }
 
+const UNSAFE_ARG_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function sanitizeDynamicValue(value: unknown, depth = 0): unknown {
+  if (depth > 5) return undefined;
+  if (value === null || typeof value === 'boolean' || typeof value === 'number') {
+    if (typeof value === 'number' && !Number.isFinite(value)) return null;
+    return value;
+  }
+  if (typeof value === 'string') {
+    return value.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 1000);
+  }
+  if (Array.isArray(value)) {
+    return value.slice(0, 50).map((item) => sanitizeDynamicValue(item, depth + 1));
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(0, 40)) {
+      if (UNSAFE_ARG_KEYS.has(k)) continue;
+      const cleanKey = k.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+      if (!cleanKey || cleanKey.length > 80) continue;
+      out[cleanKey] = sanitizeDynamicValue(v, depth + 1);
+    }
+    return out;
+  }
+  return undefined;
+}
+
 export function validateToolArguments(
   toolName: string,
-  args: Record<string, unknown> | undefined
-): { valid: boolean; sanitizedArgs: Record<string, string>; error?: string } {
+  args: Record<string, unknown> | undefined,
+  options: { allowDynamicRemote?: boolean } = {}
+): { valid: boolean; sanitizedArgs: Record<string, unknown>; error?: string } {
+  const source = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
+
   if (!ALLOWED_TOOLS.has(toolName)) {
-    return { valid: false, sanitizedArgs: {}, error: `Unauthorized tool: ${toolName}` };
+    if (!options.allowDynamicRemote) {
+      return { valid: false, sanitizedArgs: {}, error: `Unauthorized tool: ${toolName}` };
+    }
+    if (!/^[a-zA-Z0-9_.:-]{1,96}$/.test(toolName)) {
+      return { valid: false, sanitizedArgs: {}, error: `Invalid remote tool name: ${toolName}` };
+    }
+    const sanitized = sanitizeDynamicValue(source);
+    if (!sanitized || typeof sanitized !== 'object' || Array.isArray(sanitized)) {
+      return { valid: false, sanitizedArgs: {}, error: 'Tool arguments must be a JSON object.' };
+    }
+    const serialized = JSON.stringify(sanitized);
+    if (serialized.length > 8000) {
+      return { valid: false, sanitizedArgs: {}, error: 'Tool arguments exceed maximum allowed size.' };
+    }
+    return { valid: true, sanitizedArgs: sanitized as Record<string, unknown> };
   }
+
   const safeArgs: Record<string, string> = {};
-  const source = args ?? {};
 
   const checkStr = (key: string, maxLen = 100): string | null => {
     const val = source[key];
@@ -204,9 +248,16 @@ export function validateToolArguments(
   };
 
   if (toolName === 'get_weather') {
+    const location = checkStr('location', 100);
     const place = checkStr('place', 100);
-    if (!place) return { valid: false, sanitizedArgs: {}, error: 'Invalid or missing "place" argument.' };
-    safeArgs.place = place;
+    if (location === null || place === null) {
+      return { valid: false, sanitizedArgs: {}, error: 'Invalid "location" argument.' };
+    }
+    const resolved = location || place;
+    if (!resolved) {
+      return { valid: false, sanitizedArgs: {}, error: 'Invalid or missing "location" argument.' };
+    }
+    safeArgs.location = resolved;
   } else if (toolName === 'get_crop_info') {
     const crop = checkStr('crop', 60);
     if (!crop) return { valid: false, sanitizedArgs: {}, error: 'Invalid or missing "crop" argument.' };

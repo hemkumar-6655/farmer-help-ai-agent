@@ -10,7 +10,17 @@ import {
   loadMarketPrices,
   loadOfficers,
 } from './server/data.ts';
-import { createMcpRouter, discoverMcpTools } from './server/mcp.ts';
+import { createMcpRouter } from './server/mcp.ts';
+import { mcpManager, type McpTransportType } from './server/mcpClient.ts';
+import {
+  claimAdminPassword,
+  getAdminAuthStatus,
+  isPotentiallyDestructiveTool,
+  loginAdmin,
+  redactSecrets,
+  revokeAdminToken,
+  verifyAdminToken,
+} from './server/security.ts';
 import {
   appendSessionMessages,
   clearSessionMessages,
@@ -71,14 +81,8 @@ async function startServer() {
 
   // Health monitoring endpoint (no secrets or internal tool names exposed)
   app.get('/api/health', async (_req, res) => {
-    const mcpUrl = getInternalMcpUrl();
-    let mcpOk = false;
-    try {
-      await discoverMcpTools(mcpUrl);
-      mcpOk = true;
-    } catch {
-      mcpOk = false;
-    }
+    const overview = mcpManager.getOverview();
+    const mcpOk = overview.totalConnected > 0;
 
     let dbStatus: ServiceHealth['services']['database'];
     try {
@@ -258,9 +262,8 @@ async function startServer() {
     }
 
     const history = getSessionMessages(sessionId);
-    const mcpUrl = getInternalMcpUrl();
 
-    const agentResult = await runFarmerHelperAgent(message, history, mcpUrl);
+    const agentResult = await runFarmerHelperAgent(message, history);
 
     const nowIso = new Date().toISOString();
     const userMsg: ChatMessage = {
@@ -288,6 +291,167 @@ async function startServer() {
     });
   });
 
+  // --- Authenticated Admin MCP Management API ---
+  const requireAdminAuth: express.RequestHandler = (req, res, next) => {
+    if (!verifyAdminToken(req.headers.authorization)) {
+      res.status(401).json({ error: 'Administrator sign-in required.' });
+      return;
+    }
+    next();
+  };
+
+  app.get('/api/admin/auth/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getAdminAuthStatus());
+  });
+
+  app.post('/api/admin/auth/setup', rateLimit, (req, res) => {
+    const body = req.body as { password?: unknown };
+    const password = typeof body.password === 'string' ? body.password : '';
+    const result = claimAdminPassword(password);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, token: result.token });
+  });
+
+  app.post('/api/admin/auth/login', rateLimit, (req, res) => {
+    const body = req.body as { password?: unknown };
+    const password = typeof body.password === 'string' ? body.password : '';
+    const result = loginAdmin(password);
+    if (!result.ok) {
+      res.status(401).json({ error: result.error });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, token: result.token });
+  });
+
+  app.post('/api/admin/auth/logout', (req, res) => {
+    revokeAdminToken(req.headers.authorization);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/admin/mcp/overview', requireAdminAuth, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(mcpManager.getOverview());
+  });
+
+  app.post('/api/admin/mcp/servers', requireAdminAuth, rateLimit, async (req, res) => {
+    const body = req.body as {
+      name?: unknown;
+      url?: unknown;
+      transport?: unknown;
+      authToken?: unknown;
+      authEnvVar?: unknown;
+    };
+    try {
+      const server = await mcpManager.addRemoteServer({
+        name: typeof body.name === 'string' ? body.name : '',
+        url: typeof body.url === 'string' ? body.url : '',
+        transport: (body.transport === 'sse' ? 'sse' : 'streamable_http') as McpTransportType,
+        authToken: typeof body.authToken === 'string' ? body.authToken : undefined,
+        authEnvVar: typeof body.authEnvVar === 'string' ? body.authEnvVar : undefined,
+      });
+      res.status(201).json({ server, overview: mcpManager.getOverview() });
+    } catch (err) {
+      res.status(400).json({
+        error: redactSecrets(err instanceof Error ? err.message : 'Unable to add remote MCP server.'),
+      });
+    }
+  });
+
+  app.delete('/api/admin/mcp/servers/:id', requireAdminAuth, async (req, res) => {
+    try {
+      await mcpManager.removeRemoteServer(req.params.id);
+      res.json({ ok: true, overview: mcpManager.getOverview() });
+    } catch (err) {
+      res.status(400).json({
+        error: redactSecrets(err instanceof Error ? err.message : 'Unable to remove MCP server.'),
+      });
+    }
+  });
+
+  app.post('/api/admin/mcp/servers/:id/connect', requireAdminAuth, async (req, res) => {
+    try {
+      const server = await mcpManager.connectServer(req.params.id);
+      res.json({ server, overview: mcpManager.getOverview() });
+    } catch (err) {
+      res.status(404).json({
+        error: redactSecrets(err instanceof Error ? err.message : 'Unable to connect to MCP server.'),
+      });
+    }
+  });
+
+  app.post('/api/admin/mcp/servers/:id/disconnect', requireAdminAuth, async (req, res) => {
+    try {
+      const server = await mcpManager.disconnectServer(req.params.id);
+      res.json({ server, overview: mcpManager.getOverview() });
+    } catch (err) {
+      res.status(404).json({
+        error: redactSecrets(err instanceof Error ? err.message : 'Unable to disconnect MCP server.'),
+      });
+    }
+  });
+
+  app.post('/api/admin/mcp/servers/:id/refresh', requireAdminAuth, async (req, res) => {
+    try {
+      await mcpManager.discoverServerTools(req.params.id, true);
+      res.json({ overview: mcpManager.getOverview() });
+    } catch (err) {
+      res.status(400).json({
+        error: redactSecrets(err instanceof Error ? err.message : 'Unable to refresh server tools.'),
+      });
+    }
+  });
+
+  app.post('/api/admin/mcp/test-tool', requireAdminAuth, rateLimit, async (req, res) => {
+    const body = req.body as {
+      serverId?: unknown;
+      toolName?: unknown;
+      arguments?: unknown;
+      confirmed?: unknown;
+    };
+    const serverId = typeof body.serverId === 'string' ? body.serverId.trim() : '';
+    const toolName = typeof body.toolName === 'string' ? body.toolName.trim() : '';
+    const args =
+      body.arguments && typeof body.arguments === 'object' && !Array.isArray(body.arguments)
+        ? (body.arguments as Record<string, unknown>)
+        : {};
+    const confirmed = body.confirmed === true;
+
+    if (!serverId || !toolName) {
+      res.status(400).json({ error: 'serverId and toolName are required.' });
+      return;
+    }
+
+    const overview = mcpManager.getOverview();
+    const server = overview.servers.find((s) => s.id === serverId);
+    const tool = server?.tools.find((t) => t.name === toolName);
+    if (!server || !tool) {
+      res.status(404).json({ error: 'Selected server or tool was not found.' });
+      return;
+    }
+
+    const needsConfirm = !server.builtin && (tool.destructive || isPotentiallyDestructiveTool(tool.name, tool.description));
+    if (needsConfirm && !confirmed) {
+      res.status(409).json({
+        requiresConfirmation: true,
+        error: `Tool "${tool.name}" may perform external writes or destructive actions. Confirm execution to proceed.`,
+      });
+      return;
+    }
+
+    const result = await mcpManager.executeOnServer(serverId, toolName, args);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      result,
+      overview: mcpManager.getOverview(),
+    });
+  });
+
   // Serve Vite in dev or built dist/ in production
   const isProd = process.env.NODE_ENV === 'production';
   const distPath = path.resolve(process.cwd(), 'dist');
@@ -305,10 +469,20 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    const internalMcpUrl = getInternalMcpUrl();
     console.log(`Farmer Helper server listening on http://localhost:${PORT}`);
-    console.log(`MCP endpoint available at ${getInternalMcpUrl()}`);
+    console.log(`MCP Streamable HTTP endpoint available at ${internalMcpUrl}`);
+    mcpManager.init(internalMcpUrl);
+    void mcpManager.connectAllEnabled();
   });
+
+  const handleShutdown = async () => {
+    await mcpManager.shutdown();
+    server.close(() => process.exit(0));
+  };
+  process.on('SIGTERM', () => void handleShutdown());
+  process.on('SIGINT', () => void handleShutdown());
 }
 
 startServer().catch((err) => {

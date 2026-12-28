@@ -18,6 +18,13 @@ import {
   normalizeCropName,
 } from './data.ts';
 import { describeWeatherCode, normalizePlaceQuery } from './weather.ts';
+import {
+  isPotentiallyDestructiveTool,
+  isPrivateOrReservedIp,
+  isValidEnvVarName,
+  redactSecrets,
+  validateRemoteMcpUrl,
+} from './security.ts';
 
 test('detectLanguage recognizes Telugu and English queries', () => {
   assert.equal(detectLanguage('రేపు నరసరావుపేటలో వర్షం పడుతుందా?'), 'te');
@@ -106,4 +113,56 @@ test('applyLanguageSafetyRules returns Telugu officer referral when officer foun
   });
   assert.ok(msg.includes('పురుగుమందుల పేర్లు'));
   assert.ok(msg.includes('నరసరావుపేట'));
+});
+
+test('validateToolArguments accepts location or place for get_weather and sanitizes remote tools', () => {
+  const byLocation = validateToolArguments('get_weather', { location: 'Narasaraopet' });
+  assert.equal(byLocation.valid, true);
+  assert.equal(byLocation.sanitizedArgs.location, 'Narasaraopet');
+
+  const byPlace = validateToolArguments('get_weather', { place: 'Guntur' });
+  assert.equal(byPlace.valid, true);
+  assert.equal(byPlace.sanitizedArgs.location, 'Guntur');
+
+  const remoteBlocked = validateToolArguments('srv_abc__lookup', { city: 'Tenali' });
+  assert.equal(remoteBlocked.valid, false);
+
+  const remoteAllowed = validateToolArguments(
+    'srv_abc__lookup',
+    { city: '  Tenali\u0000 ', __proto__: { polluted: true }, nested: { ok: true } },
+    { allowDynamicRemote: true }
+  );
+  assert.equal(remoteAllowed.valid, true);
+  assert.equal(remoteAllowed.sanitizedArgs.city, 'Tenali');
+  assert.equal(Object.prototype.hasOwnProperty.call(remoteAllowed.sanitizedArgs, '__proto__'), false);
+});
+
+test('SSRF protection blocks private IPs, HTTP, localhost, and cloud metadata endpoints', async () => {
+  assert.equal(isPrivateOrReservedIp('127.0.0.1'), true);
+  assert.equal(isPrivateOrReservedIp('10.0.0.1'), true);
+  assert.equal(isPrivateOrReservedIp('172.16.5.10'), true);
+  assert.equal(isPrivateOrReservedIp('192.168.1.5'), true);
+  assert.equal(isPrivateOrReservedIp('169.254.169.254'), true);
+  assert.equal(isPrivateOrReservedIp('::1'), true);
+  assert.equal(isPrivateOrReservedIp('8.8.8.8'), false);
+
+  assert.equal((await validateRemoteMcpUrl('http://example.com/mcp')).valid, false);
+  assert.equal((await validateRemoteMcpUrl('https://localhost/mcp')).valid, false);
+  assert.equal((await validateRemoteMcpUrl('https://127.0.0.1/mcp')).valid, false);
+  assert.equal((await validateRemoteMcpUrl('https://169.254.169.254/latest/meta-data')).valid, false);
+  assert.equal((await validateRemoteMcpUrl('https://user:pass@example.com/mcp')).valid, false);
+});
+
+test('destructive tool detection, env var validation, and secret redaction work properly', () => {
+  assert.equal(isPotentiallyDestructiveTool('delete_record'), true);
+  assert.equal(isPotentiallyDestructiveTool('send_sms_alert'), true);
+  assert.equal(isPotentiallyDestructiveTool('get_soil_moisture'), false);
+  assert.equal(isPotentiallyDestructiveTool('lookup_data', 'Permanently delete rows from table'), true);
+
+  assert.equal(isValidEnvVarName('AGRI_MCP_TOKEN'), true);
+  assert.equal(isValidEnvVarName('bad-name'), false);
+
+  const redacted = redactSecrets('Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.secret.sig API_KEY=AIzaSy1234567890abcdef');
+  assert.ok(!redacted.includes('eyJhbGciOiJIUzI1NiJ9'));
+  assert.ok(!redacted.includes('AIzaSy1234567890abcdef'));
 });

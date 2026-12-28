@@ -5,7 +5,8 @@ export type PageId =
   | 'crops'
   | 'markets'
   | 'officers'
-  | 'about';
+  | 'about'
+  | 'admin';
 
 export type Language = 'en' | 'te';
 
@@ -124,4 +125,54 @@ export interface ServiceHealth {
     weather_api: { status: 'ok' | 'degraded'; message: string };
     database: { status: 'ok' | 'error'; message: string; crops: number; market_records: number; officers: number };
   };
+}
+
+export interface AdminAuthStatus {
+  configured: boolean;
+  setupRequired: boolean;
+  envConfigured: boolean;
+}
+
+export interface McpToolInfo {
+  name: string;
+  qualifiedName: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  destructive: boolean;
+}
+
+export interface McpServerStatus {
+  id: string;
+  name: string;
+  url: string;
+  transport: 'streamable_http' | 'sse';
+  builtin: boolean;
+  authConfigured: boolean;
+  authMode: 'none' | 'env' | 'runtime';
+  authEnvVar?: string;
+  status: 'connected' | 'disconnected' | 'error';
+  lastError?: string;
+  toolCount: number;
+  tools: McpToolInfo[];
+  lastSyncedAt?: string;
+}
+
+export interface McpExecutionLog {
+  id: string;
+  timestamp: string;
+  serverId: string;
+  serverName: string;
+  action: 'connect' | 'disconnect' | 'discover' | 'tool_call' | 'error';
+  toolName?: string;
+  status: 'ok' | 'error' | 'blocked';
+  durationMs?: number;
+  summary: string;
+  error?: string;
+}
+
+export interface McpOverview {
+  servers: McpServerStatus[];
+  totalConnected: number;
+  totalTools: number;
+  logs: McpExecutionLog[];
 }

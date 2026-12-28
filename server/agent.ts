@@ -9,14 +9,13 @@ import {
   validateToolArguments,
   validateUserInput,
 } from './guardrails.ts';
-import { callMcpTool, discoverMcpTools, type McpToolDefinition } from './mcp.ts';
+import { mcpManager, type DiscoveredMcpTool } from './mcpClient.ts';
+import { redactSecrets } from './security.ts';
 
 const MAX_AGENT_ITERATIONS = 10;
-const MCP_TOOLS_CACHE_TTL_MS = 5 * 60 * 1000;
 
 let cachedGeminiClient: GoogleGenAI | null = null;
 let cachedGeminiKey = '';
-const mcpToolsCache = new Map<string, { expiresAt: number; tools: McpToolDefinition[] }>();
 
 const SYSTEM_INSTRUCTION = `You are Farmer Helper, a helpful bilingual (Telugu and English) smart agriculture assistant.
 
@@ -53,22 +52,32 @@ function getGeminiClient(): GoogleGenAI | null {
   return cachedGeminiClient;
 }
 
-async function getCachedMcpTools(mcpUrl: string): Promise<{ tools: McpToolDefinition[]; cached: boolean }> {
-  const entry = mcpToolsCache.get(mcpUrl);
-  if (entry && entry.expiresAt > Date.now()) {
-    return { tools: entry.tools, cached: true };
+function sanitizeSchemaForGemini(schema: Record<string, unknown> | undefined): Record<string, unknown> {
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) {
+    return { type: 'object', properties: {} };
   }
-  const tools = await discoverMcpTools(mcpUrl);
-  mcpToolsCache.set(mcpUrl, { expiresAt: Date.now() + MCP_TOOLS_CACHE_TTL_MS, tools });
-  return { tools, cached: false };
+  const properties =
+    schema.properties && typeof schema.properties === 'object' && !Array.isArray(schema.properties)
+      ? schema.properties
+      : {};
+  const cleaned: Record<string, unknown> = {
+    type: 'object',
+    properties,
+  };
+  if (Array.isArray(schema.required)) {
+    cleaned.required = schema.required.filter((item): item is string => typeof item === 'string');
+  }
+  return cleaned;
 }
 
-function convertMcpToolsToGemini(mcpTools: McpToolDefinition[]) {
+function convertMcpToolsToGemini(mcpTools: DiscoveredMcpTool[]) {
   return mcpTools.map((tool) => ({
     type: 'function' as const,
-    name: tool.name,
-    description: tool.description,
-    parameters: tool.inputSchema,
+    name: tool.qualifiedName,
+    description: tool.destructive
+      ? `${tool.description} (Restricted: write or destructive action requiring admin confirmation.)`
+      : tool.description,
+    parameters: sanitizeSchemaForGemini(tool.inputSchema),
   }));
 }
 
@@ -97,8 +106,7 @@ function summarizeToolResult(toolName: string, data: unknown): string {
 
 export async function runFarmerHelperAgent(
   userMessage: string,
-  history: ChatMessage[],
-  mcpUrl: string
+  history: ChatMessage[]
 ): Promise<AgentResult> {
   const trace: ToolTraceEntry[] = [];
   let stepCounter = 1;
@@ -171,7 +179,11 @@ export async function runFarmerHelperAgent(
     if (mandalHint) {
       const start = Date.now();
       try {
-        const res = await callMcpTool(mcpUrl, 'find_officer', { mandal: mandalHint });
+        const res = await mcpManager.callToolByQualifiedName(
+          'find_officer',
+          { mandal: mandalHint },
+          { allowDestructive: false }
+        );
         officerPayload = res.data as typeof officerPayload;
         trace.push({
           step: stepCounter++,
@@ -181,7 +193,7 @@ export async function runFarmerHelperAgent(
           result: res.data,
           status: res.isError ? 'error' : 'ok',
           timestamp: new Date().toISOString(),
-          duration_ms: Date.now() - start,
+          duration_ms: res.durationMs || Date.now() - start,
           summary: summarizeToolResult('find_officer', res.data),
         });
       } catch (err) {
@@ -215,43 +227,45 @@ export async function runFarmerHelperAgent(
     summary: `Input passed safety and injection checks (${language === 'te' ? 'Telugu' : 'English'} detected).`,
   });
 
-  // Step 4: Dynamic MCP tool discovery over HTTP (cached 5 min)
-  let mcpTools: McpToolDefinition[];
+  // Step 4: Dynamic multi-server MCP tool discovery via official SDK
+  let mcpTools: DiscoveredMcpTool[];
   const discoverStart = Date.now();
   try {
-    const discovered = await getCachedMcpTools(mcpUrl);
-    mcpTools = discovered.tools;
+    mcpTools = await mcpManager.getAllTools();
+    if (mcpTools.length === 0) {
+      throw new Error('No connected MCP tools are currently available.');
+    }
     trace.push({
       step: stepCounter++,
       phase: 'mcp_discovery',
       status: 'ok',
       timestamp: new Date().toISOString(),
       duration_ms: Date.now() - discoverStart,
-      summary: discovered.cached
-        ? `Loaded ${mcpTools.length} cached tool definition(s).`
-        : `Discovered ${mcpTools.length} tool definition(s).`,
+      summary: `Loaded ${mcpTools.length} tool definition(s) from connected MCP server(s).`,
     });
   } catch (err) {
-    mcpToolsCache.delete(mcpUrl);
     trace.push({
       step: stepCounter++,
       phase: 'mcp_discovery',
       status: 'error',
       timestamp: new Date().toISOString(),
       duration_ms: Date.now() - discoverStart,
-      summary: err instanceof Error ? err.message : 'Failed to discover data tools.',
+      summary: err instanceof Error ? redactSecrets(err.message) : 'Failed to discover data tools.',
     });
     return {
       reply:
         language === 'te'
           ? 'ప్రస్తుతం డేటా సేవలు అందుబాటులో లేవు. దయచేసి కొద్దిసేపటి తర్వాత మళ్లీ ప్రయత్నించండి.'
-          : 'Data services are currently unreachable. Please check the service status page and try again.',
+          : 'Data services are currently unavailable and could not be accessed. Please try again in a moment.',
       language,
       trace,
       guardrail_blocked: false,
       error: true,
     };
   }
+
+  const allowedQualifiedNames = new Set(mcpTools.map((t) => t.qualifiedName));
+  const toolByQualifiedName = new Map(mcpTools.map((t) => [t.qualifiedName, t]));
 
   // Step 5: Initialize Gemini client (server-side only)
   const ai = getGeminiClient();
@@ -335,8 +349,35 @@ export async function runFarmerHelperAgent(
               ? (call.arguments as Record<string, unknown>)
               : {};
 
-          const argCheck = validateToolArguments(call.name, callArgs);
           const callStart = Date.now();
+          if (!allowedQualifiedNames.has(call.name)) {
+            const errPayload = { error: `Requested tool "${call.name}" is unavailable or disconnected.` };
+            return {
+              traceEntry: {
+                phase: 'tool_call' as const,
+                tool_name: call.name,
+                arguments: callArgs,
+                result: errPayload,
+                status: 'blocked' as const,
+                timestamp: new Date().toISOString(),
+                duration_ms: Date.now() - callStart,
+                summary: errPayload.error,
+              },
+              resultStep: {
+                type: 'function_result' as const,
+                call_id: call.id,
+                name: call.name,
+                result: JSON.stringify(errPayload),
+              },
+              usedMarket: false,
+              usedOfficer: false,
+            };
+          }
+
+          const discovered = toolByQualifiedName.get(call.name);
+          const argCheck = validateToolArguments(call.name, callArgs, {
+            allowDynamicRemote: Boolean(discovered && discovered.qualifiedName !== discovered.name),
+          });
           if (!argCheck.valid) {
             const errPayload = { error: argCheck.error };
             return {
@@ -362,7 +403,11 @@ export async function runFarmerHelperAgent(
           }
 
           try {
-            const toolExec = await callMcpTool(mcpUrl, call.name, argCheck.sanitizedArgs);
+            const toolExec = await mcpManager.callToolByQualifiedName(
+              call.name,
+              argCheck.sanitizedArgs,
+              { allowDestructive: false }
+            );
             return {
               traceEntry: {
                 phase: 'tool_call' as const,
@@ -371,8 +416,8 @@ export async function runFarmerHelperAgent(
                 result: toolExec.data,
                 status: (toolExec.isError ? 'error' : 'ok') as 'error' | 'ok',
                 timestamp: new Date().toISOString(),
-                duration_ms: Date.now() - callStart,
-                summary: summarizeToolResult(call.name, toolExec.data),
+                duration_ms: toolExec.durationMs || Date.now() - callStart,
+                summary: summarizeToolResult(toolExec.toolName, toolExec.data),
               },
               resultStep: {
                 type: 'function_result' as const,
@@ -380,12 +425,12 @@ export async function runFarmerHelperAgent(
                 name: call.name,
                 result: JSON.stringify(toolExec.data),
               },
-              usedMarket: call.name === 'get_market_price',
-              usedOfficer: call.name === 'find_officer',
+              usedMarket: toolExec.toolName === 'get_market_price',
+              usedOfficer: toolExec.toolName === 'find_officer',
             };
           } catch (err) {
             const errPayload = {
-              error: err instanceof Error ? err.message : 'Service execution failed.',
+              error: err instanceof Error ? redactSecrets(err.message) : 'Service execution failed.',
             };
             return {
               traceEntry: {
@@ -422,7 +467,7 @@ export async function runFarmerHelperAgent(
     }
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : 'Unknown Gemini API error.';
-    const safeMsg = rawMsg.replace(/AIza[0-9A-Za-z\-_]{10,}/g, '[REDACTED]');
+    const safeMsg = redactSecrets(rawMsg);
     trace.push({
       step: stepCounter++,
       phase: 'model_reasoning',

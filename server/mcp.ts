@@ -1,320 +1,190 @@
 import express from 'express';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { z } from 'zod';
 import {
   findOfficerRecord,
   getCropInfoRecord,
   getMarketPriceRecord,
 } from './data.ts';
-import {
-  validateToolArguments,
-  validateToolResult,
-} from './guardrails.ts';
+import { validateToolResult } from './guardrails.ts';
 import { fetchWeatherForecast, WeatherError } from './weather.ts';
 
-export interface McpToolDefinition {
-  name: string;
-  description: string;
-  inputSchema: {
-    type: 'object';
-    properties: Record<string, { type: string; description: string }>;
-    required?: string[];
-  };
-}
+function buildFarmerHelperMcpServer(): McpServer {
+  const mcpServer = new McpServer({
+    name: 'farmer-helper-mcp',
+    version: '1.0.0',
+  });
 
-export const MCP_TOOLS: McpToolDefinition[] = [
-  {
-    name: 'get_weather',
-    description:
-      'Fetch live today and tomorrow weather forecasts from Open-Meteo for a given town, village, or mandal (including Telugu or English place names). Returns coordinates, temperatures, rain probability, expected precipitation in mm, humidity, wind, and retrieval timestamp.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        place: {
-          type: 'string',
-          description: 'Location or town name, e.g., Narasaraopet, Guntur, Tenali, or నరసరావుపేట.',
-        },
-      },
-      required: ['place'],
-    },
-  },
-  {
-    name: 'get_crop_info',
-    description:
-      'Retrieve agricultural crop growing details from crops.json for Chilli, Cotton, Paddy, Maize, Groundnut, or Tomato (Telugu or English names). Returns season, soil requirements, water needs, irrigation guidance, and growing conditions.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        crop: {
-          type: 'string',
-          description: 'Crop name in English or Telugu, e.g., Chilli, Paddy, Cotton, Maize, Groundnut, Tomato, or మిర్చి.',
-        },
-      },
-      required: ['crop'],
-    },
-  },
-  {
-    name: 'get_market_price',
-    description:
-      'Look up SAMPLE DEMONSTRATION agricultural market prices from market_prices.json (NOT live market prices). Covers six crops across Guntur, Tenali, and Narasaraopet markets. Always includes a mandatory sample-data disclaimer.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        crop: {
-          type: 'string',
-          description: 'Optional crop name (Chilli, Cotton, Paddy, Maize, Groundnut, Tomato).',
-        },
-        market: {
-          type: 'string',
-          description: 'Optional market name (Guntur, Tenali, Narasaraopet).',
-        },
+  mcpServer.registerTool(
+    'get_weather',
+    {
+      title: 'Live Weather Forecast',
+      description:
+        'Fetch live today and tomorrow weather forecasts from Open-Meteo for a given location, town, or mandal (English or Telugu). Returns coordinates, temperatures, rainfall probability, precipitation in mm, humidity, wind, and retrieval timestamp.',
+      inputSchema: {
+        location: z
+          .string()
+          .min(2)
+          .max(100)
+          .optional()
+          .describe('Location or town name, e.g., Narasaraopet, Guntur, Tenali, or నరసరావుపేట.'),
+        place: z
+          .string()
+          .min(2)
+          .max(100)
+          .optional()
+          .describe('Alias for location (supports English and Telugu place names).'),
       },
     },
-  },
-  {
-    name: 'find_officer',
-    description:
-      'Look up a FICTIONAL DEMONSTRATION agriculture officer contact record from officers.json for a given mandal. Use this to refer farmers who need field diagnosis or ask about pests/pesticides.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        mandal: {
-          type: 'string',
-          description: 'Mandal name in English or Telugu, e.g., Narasaraopet, Guntur, Tenali, Chilakaluripet, Sattenapalle, Mangalagiri.',
-        },
-      },
-      required: ['mandal'],
-    },
-  },
-];
-
-export async function executeMcpToolLocal(
-  name: string,
-  rawArgs: Record<string, unknown> | undefined
-): Promise<{ isError: boolean; data: unknown }> {
-  const validation = validateToolArguments(name, rawArgs);
-  if (!validation.valid) {
-    return { isError: true, data: { error: validation.error } };
-  }
-  const args = validation.sanitizedArgs;
-
-  try {
-    let rawResult: unknown;
-    switch (name) {
-      case 'get_weather':
-        rawResult = await fetchWeatherForecast(args.place);
-        break;
-      case 'get_crop_info':
-        rawResult = getCropInfoRecord(args.crop);
-        break;
-      case 'get_market_price':
-        rawResult = getMarketPriceRecord(args.crop, args.market);
-        break;
-      case 'find_officer':
-        rawResult = findOfficerRecord(args.mandal);
-        break;
-      default:
-        return { isError: true, data: { error: `Unknown MCP tool: ${name}` } };
+    async ({ location, place }) => {
+      const target = (location || place || '').trim();
+      if (!target) {
+        const errPayload = { error: 'Please provide a location or place name.' };
+        return {
+          isError: true,
+          content: [{ type: 'text', text: JSON.stringify(errPayload) }],
+        };
+      }
+      try {
+        const forecast = await fetchWeatherForecast(target);
+        const checked = validateToolResult('get_weather', forecast);
+        return {
+          content: [{ type: 'text', text: JSON.stringify(checked) }],
+        };
+      } catch (err) {
+        const payload =
+          err instanceof WeatherError
+            ? { code: err.code, error: err.message, telugu_error: err.teluguMessage, location: target }
+            : { error: err instanceof Error ? err.message : 'Weather lookup failed.' };
+        return {
+          isError: true,
+          content: [{ type: 'text', text: JSON.stringify(payload) }],
+        };
+      }
     }
-    const checked = validateToolResult(name, rawResult);
-    return { isError: false, data: checked };
-  } catch (err) {
-    if (err instanceof WeatherError) {
+  );
+
+  mcpServer.registerTool(
+    'get_crop_info',
+    {
+      title: 'Crop Growing Information',
+      description:
+        'Retrieve crop growing details from the existing agricultural dataset for Chilli, Cotton, Paddy, Maize, Groundnut, or Tomato (English or Telugu names). Returns season, soil requirements, water needs, irrigation guidance, and growing conditions.',
+      inputSchema: {
+        crop: z
+          .string()
+          .min(1)
+          .max(60)
+          .describe('Crop name in English or Telugu, e.g., Chilli, Paddy, Cotton, Maize, Groundnut, Tomato, or మిర్చి.'),
+      },
+    },
+    async ({ crop }) => {
+      const data = validateToolResult('get_crop_info', getCropInfoRecord(crop));
       return {
-        isError: true,
-        data: {
-          code: err.code,
-          error: err.message,
-          telugu_error: err.teluguMessage,
-          location: args.place,
-        },
+        content: [{ type: 'text', text: JSON.stringify(data) }],
       };
     }
-    return {
-      isError: true,
-      data: {
-        error: err instanceof Error ? err.message : 'Unexpected tool execution error.',
+  );
+
+  mcpServer.registerTool(
+    'get_market_price',
+    {
+      title: 'Sample Market Prices',
+      description:
+        'Look up SAMPLE DEMONSTRATION agricultural market prices (NOT live market prices). Covers six crops across Guntur, Tenali, and Narasaraopet markets. Always includes a mandatory sample-data disclaimer.',
+      inputSchema: {
+        crop: z
+          .string()
+          .max(60)
+          .optional()
+          .describe('Optional crop name (Chilli, Cotton, Paddy, Maize, Groundnut, Tomato).'),
+        market: z
+          .string()
+          .max(60)
+          .optional()
+          .describe('Optional market name (Guntur, Tenali, Narasaraopet).'),
       },
-    };
-  }
+    },
+    async ({ crop, market }) => {
+      const data = validateToolResult('get_market_price', getMarketPriceRecord(crop, market));
+      return {
+        content: [{ type: 'text', text: JSON.stringify(data) }],
+      };
+    }
+  );
+
+  mcpServer.registerTool(
+    'find_officer',
+    {
+      title: 'Agriculture Officer Lookup (Sample)',
+      description:
+        'Look up a FICTIONAL DEMONSTRATION agriculture officer contact record for a given mandal. Use this to refer farmers who need field diagnosis or ask about pests/pesticides.',
+      inputSchema: {
+        mandal: z
+          .string()
+          .min(2)
+          .max(80)
+          .describe('Mandal name in English or Telugu, e.g., Narasaraopet, Guntur, Tenali, Chilakaluripet, Sattenapalle, Mangalagiri.'),
+      },
+    },
+    async ({ mandal }) => {
+      const data = validateToolResult('find_officer', findOfficerRecord(mandal));
+      return {
+        content: [{ type: 'text', text: JSON.stringify(data) }],
+      };
+    }
+  );
+
+  return mcpServer;
 }
 
 export function createMcpRouter() {
   const router = express.Router();
 
+  // Official MCP Streamable HTTP endpoint (stateless mode for Cloud Run / scalable HTTP safety)
+  router.post('/', async (req, res) => {
+    const server = buildFarmerHelperMcpServer();
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+    });
+
+    res.on('close', () => {
+      void transport.close();
+      void server.close();
+    });
+
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req, res, req.body);
+    } catch (err) {
+      if (!res.headersSent) {
+        res.status(500).json({
+          jsonrpc: '2.0',
+          error: {
+            code: -32603,
+            message: err instanceof Error ? err.message : 'Internal MCP server error.',
+          },
+          id: null,
+        });
+      }
+    }
+  });
+
   router.get('/', (_req, res) => {
     res.json({
       protocol: 'MCP',
-      protocolVersion: '2024-11-05',
-      serverInfo: {
-        name: 'farmer-helper-mcp',
-        version: '1.0.0',
-      },
-      transport: 'HTTP JSON-RPC 2.0',
-      tools_count: MCP_TOOLS.length,
+      transport: 'Streamable HTTP',
+      server: 'farmer-helper-mcp',
+      version: '1.0.0',
+      status: 'ok',
     });
   });
 
-  router.post('/', async (req, res) => {
-    const payload = req.body as {
-      jsonrpc?: string;
-      id?: string | number | null;
-      method?: string;
-      params?: Record<string, unknown>;
-    };
-
-    const id = payload?.id ?? null;
-
-    if (!payload || payload.jsonrpc !== '2.0' || typeof payload.method !== 'string') {
-      res.status(400).json({
-        jsonrpc: '2.0',
-        id,
-        error: { code: -32600, message: 'Invalid JSON-RPC 2.0 request.' },
-      });
-      return;
-    }
-
-    if (payload.method === 'initialize') {
-      res.json({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          protocolVersion: '2024-11-05',
-          capabilities: {
-            tools: {},
-          },
-          serverInfo: {
-            name: 'farmer-helper-mcp',
-            version: '1.0.0',
-          },
-        },
-      });
-      return;
-    }
-
-    if (payload.method === 'tools/list') {
-      res.json({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          tools: MCP_TOOLS,
-        },
-      });
-      return;
-    }
-
-    if (payload.method === 'tools/call') {
-      const params = payload.params ?? {};
-      const toolName = typeof params.name === 'string' ? params.name : '';
-      const toolArgs =
-        params.arguments && typeof params.arguments === 'object'
-          ? (params.arguments as Record<string, unknown>)
-          : {};
-
-      if (!toolName) {
-        res.status(400).json({
-          jsonrpc: '2.0',
-          id,
-          error: { code: -32602, message: 'Missing tool name.' },
-        });
-        return;
-      }
-
-      const execution = await executeMcpToolLocal(toolName, toolArgs);
-      res.json({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          isError: execution.isError,
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify(execution.data),
-            },
-          ],
-          structuredContent: execution.data,
-        },
-      });
-      return;
-    }
-
-    res.status(404).json({
-      jsonrpc: '2.0',
-      id,
-      error: { code: -32601, message: `Unsupported MCP method: ${payload.method}` },
-    });
+  router.delete('/', (_req, res) => {
+    res.status(204).end();
   });
 
   return router;
-}
-
-export async function discoverMcpTools(mcpUrl: string): Promise<McpToolDefinition[]> {
-  const response = await fetch(mcpUrl, {
-    method: 'POST',
-    signal: AbortSignal.timeout(8000),
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: `list-${Date.now()}`,
-      method: 'tools/list',
-      params: {},
-    }),
-  });
-  if (!response.ok) {
-    throw new Error(`MCP tools/list failed with HTTP ${response.status}.`);
-  }
-  const json = (await response.json()) as {
-    result?: { tools?: McpToolDefinition[] };
-    error?: { message?: string };
-  };
-  if (json.error) {
-    throw new Error(json.error.message || 'MCP server returned an error on tools/list.');
-  }
-  return json.result?.tools ?? [];
-}
-
-export async function callMcpTool(
-  mcpUrl: string,
-  name: string,
-  args: Record<string, unknown>
-): Promise<{ isError: boolean; data: unknown }> {
-  const response = await fetch(mcpUrl, {
-    method: 'POST',
-    signal: AbortSignal.timeout(12000),
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: `call-${Date.now()}`,
-      method: 'tools/call',
-      params: {
-        name,
-        arguments: args,
-      },
-    }),
-  });
-  if (!response.ok) {
-    throw new Error(`MCP tools/call failed with HTTP ${response.status}.`);
-  }
-  const json = (await response.json()) as {
-    result?: {
-      isError?: boolean;
-      structuredContent?: unknown;
-      content?: Array<{ type: string; text?: string }>;
-    };
-    error?: { message?: string };
-  };
-  if (json.error) {
-    throw new Error(json.error.message || 'MCP server returned an error on tools/call.');
-  }
-  const result = json.result;
-  if (!result) {
-    return { isError: true, data: { error: 'Empty response from MCP server.' } };
-  }
-  if (result.structuredContent !== undefined) {
-    return { isError: Boolean(result.isError), data: result.structuredContent };
-  }
-  const textBlock = result.content?.find((c) => c.type === 'text')?.text;
-  try {
-    return { isError: Boolean(result.isError), data: textBlock ? JSON.parse(textBlock) : {} };
-  } catch {
-    return { isError: Boolean(result.isError), data: { text: textBlock ?? '' } };
-  }
 }

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AboutPage } from './components/AboutPage';
+import { AdminMcpPage } from './components/AdminMcpPage';
 import { ChatPage } from './components/ChatPage';
 import { CropsPage } from './components/CropsPage';
 import { HomePage } from './components/HomePage';
@@ -34,6 +35,7 @@ export default function App() {
       {activePage === 'markets' && <MarketsPage />}
       {activePage === 'officers' && <OfficersPage />}
       {activePage === 'about' && <AboutPage />}
+      {activePage === 'admin' && <AdminMcpPage />}
     </Layout>
   );
 }

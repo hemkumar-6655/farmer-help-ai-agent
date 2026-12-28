@@ -37,6 +37,7 @@ const PAGE_TITLES: Record<PageId, string> = {
   markets: 'Sample Market Prices',
   officers: 'Agriculture Officers',
   about: 'About & Safety',
+  admin: 'Admin Console',
 };
 
 interface LayoutProps {
@@ -101,9 +102,21 @@ export function Layout({ activePage, onNavigate, children }: LayoutProps) {
           })}
         </nav>
 
-        <div className="px-6 py-4 border-t border-[#E8EEE8] text-xs text-[#54685B] leading-relaxed">
-          <div className="font-medium text-[#2A3F32]">Telugu &amp; English</div>
-          <div>Open-Meteo live weather · Workshop dataset</div>
+        <div className="px-6 py-4 border-t border-[#E8EEE8] text-xs text-[#54685B] leading-relaxed space-y-2">
+          <div>
+            <div className="font-medium text-[#2A3F32]">Telugu &amp; English</div>
+            <div>Open-Meteo live weather · Workshop dataset</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleSelect('admin')}
+            aria-current={activePage === 'admin' ? 'page' : undefined}
+            className={`text-xs font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B6B3A] rounded ${
+              activePage === 'admin' ? 'text-[#14532D] font-semibold' : 'text-[#5A7062]'
+            }`}
+          >
+            Admin
+          </button>
         </div>
       </aside>
 
@@ -218,6 +231,14 @@ export function Layout({ activePage, onNavigate, children }: LayoutProps) {
               className="text-[#1B6B3A] hover:underline font-medium"
             >
               Safety &amp; Disclaimers
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => handleSelect('admin')}
+              className="text-[#5A7062] hover:text-[#14231A] hover:underline font-medium"
+            >
+              Admin
             </button>
           </div>
         </footer>
