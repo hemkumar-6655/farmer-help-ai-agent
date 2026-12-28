@@ -1,0 +1,66 @@
+{
+  "disclaimer": "FICTIONAL DEMONSTRATION RECORDS – NOT REAL GOVERNMENT OFFICER CONTACTS",
+  "note": "All officer names, phone numbers, and offices below are fictional sample entries for workshop demonstration only.",
+  "officers": [
+    {
+      "mandal": "Narasaraopet",
+      "telugu_mandal": "నరసరావుపేట",
+      "district": "Palnadu",
+      "name": "Sri K. Srinivasa Rao (Sample)",
+      "designation": "Mandal Agriculture Officer (Demo)",
+      "office": "Sample Mandal Agriculture Office, Prakash Nagar Road, Narasaraopet",
+      "phone": "+91 00000-11001 (Sample)",
+      "hours": "Mon–Sat, 10:00 AM – 5:00 PM"
+    },
+    {
+      "mandal": "Guntur",
+      "telugu_mandal": "గుంటూరు",
+      "district": "Guntur",
+      "name": "Smt. P. Lakshmi Devi (Sample)",
+      "designation": "Mandal Agriculture Officer (Demo)",
+      "office": "Sample Rythu Seva Kendra, Arundelpet Extension, Guntur",
+      "phone": "+91 00000-11002 (Sample)",
+      "hours": "Mon–Sat, 10:00 AM – 5:00 PM"
+    },
+    {
+      "mandal": "Tenali",
+      "telugu_mandal": "తెనాలి",
+      "district": "Guntur",
+      "name": "Sri M. Venkataiah (Sample)",
+      "designation": "Mandal Agriculture Officer (Demo)",
+      "office": "Sample Agriculture Advisory Desk, Morrispet, Tenali",
+      "phone": "+91 00000-11003 (Sample)",
+      "hours": "Mon–Sat, 10:00 AM – 5:00 PM"
+    },
+    {
+      "mandal": "Chilakaluripet",
+      "telugu_mandal": "చిలకలూరిపేట",
+      "district": "Palnadu",
+      "name": "Smt. R. Anitha (Sample)",
+      "designation": "Assistant Agriculture Officer (Demo)",
+      "office": "Sample Mandal Agriculture Office, Purushothapatnam Road, Chilakaluripet",
+      "phone": "+91 00000-11004 (Sample)",
+      "hours": "Mon–Sat, 10:00 AM – 5:00 PM"
+    },
+    {
+      "mandal": "Sattenapalle",
+      "telugu_mandal": "సత్తెనపల్లి",
+      "district": "Palnadu",
+      "name": "Sri N. Ramesh Babu (Sample)",
+      "designation": "Mandal Agriculture Officer (Demo)",
+      "office": "Sample Rythu Advisory Office, Station Road, Sattenapalle",
+      "phone": "+91 00000-11005 (Sample)",
+      "hours": "Mon–Sat, 10:00 AM – 5:00 PM"
+    },
+    {
+      "mandal": "Mangalagiri",
+      "telugu_mandal": "మంగళగిరి",
+      "district": "Guntur",
+      "name": "Smt. V. Padmavathi (Sample)",
+      "designation": "Mandal Agriculture Officer (Demo)",
+      "office": "Sample Agriculture Office, Main Bazaar, Mangalagiri",
+      "phone": "+91 00000-11006 (Sample)",
+      "hours": "Mon–Sat, 10:00 AM – 5:00 PM"
+    }
+  ]
+}

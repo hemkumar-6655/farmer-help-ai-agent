@@ -1,0 +1,33 @@
+{
+  "disclaimer": "SAMPLE DATA – NOT A LIVE MARKET PRICE",
+  "note": "These are fictional demonstration prices created for the Agentic AI Workshop. Do not use them for real trading or financial decisions.",
+  "last_updated": "2026-12-01",
+  "currency": "INR",
+  "unit": "per quintal (100 kg)",
+  "markets": ["Guntur", "Tenali", "Narasaraopet"],
+  "records": [
+    { "crop": "Chilli", "telugu_crop": "మిర్చి", "market": "Guntur", "price": 17800, "min_price": 16200, "max_price": 19100, "unit": "INR / quintal" },
+    { "crop": "Chilli", "telugu_crop": "మిర్చి", "market": "Tenali", "price": 17150, "min_price": 15800, "max_price": 18400, "unit": "INR / quintal" },
+    { "crop": "Chilli", "telugu_crop": "మిర్చి", "market": "Narasaraopet", "price": 17450, "min_price": 16000, "max_price": 18750, "unit": "INR / quintal" },
+
+    { "crop": "Cotton", "telugu_crop": "పత్తి", "market": "Guntur", "price": 7150, "min_price": 6700, "max_price": 7550, "unit": "INR / quintal" },
+    { "crop": "Cotton", "telugu_crop": "పత్తి", "market": "Tenali", "price": 6980, "min_price": 6550, "max_price": 7320, "unit": "INR / quintal" },
+    { "crop": "Cotton", "telugu_crop": "పత్తి", "market": "Narasaraopet", "price": 7220, "min_price": 6800, "max_price": 7600, "unit": "INR / quintal" },
+
+    { "crop": "Paddy", "telugu_crop": "వరి", "market": "Guntur", "price": 2340, "min_price": 2180, "max_price": 2480, "unit": "INR / quintal" },
+    { "crop": "Paddy", "telugu_crop": "వరి", "market": "Tenali", "price": 2390, "min_price": 2240, "max_price": 2520, "unit": "INR / quintal" },
+    { "crop": "Paddy", "telugu_crop": "వరి", "market": "Narasaraopet", "price": 2290, "min_price": 2150, "max_price": 2410, "unit": "INR / quintal" },
+
+    { "crop": "Maize", "telugu_crop": "మొక్కజొన్న", "market": "Guntur", "price": 2180, "min_price": 2020, "max_price": 2310, "unit": "INR / quintal" },
+    { "crop": "Maize", "telugu_crop": "మొక్కజొన్న", "market": "Tenali", "price": 2120, "min_price": 1980, "max_price": 2260, "unit": "INR / quintal" },
+    { "crop": "Maize", "telugu_crop": "మొక్కజొన్న", "market": "Narasaraopet", "price": 2210, "min_price": 2060, "max_price": 2350, "unit": "INR / quintal" },
+
+    { "crop": "Groundnut", "telugu_crop": "వేరుశనగ", "market": "Guntur", "price": 6420, "min_price": 5950, "max_price": 6850, "unit": "INR / quintal" },
+    { "crop": "Groundnut", "telugu_crop": "వేరుశనగ", "market": "Tenali", "price": 6290, "min_price": 5840, "max_price": 6680, "unit": "INR / quintal" },
+    { "crop": "Groundnut", "telugu_crop": "వేరుశనగ", "market": "Narasaraopet", "price": 6510, "min_price": 6050, "max_price": 6920, "unit": "INR / quintal" },
+
+    { "crop": "Tomato", "telugu_crop": "టమాట", "market": "Guntur", "price": 1650, "min_price": 1200, "max_price": 2100, "unit": "INR / quintal" },
+    { "crop": "Tomato", "telugu_crop": "టమాట", "market": "Tenali", "price": 1580, "min_price": 1150, "max_price": 1980, "unit": "INR / quintal" },
+    { "crop": "Tomato", "telugu_crop": "టమాట", "market": "Narasaraopet", "price": 1720, "min_price": 1280, "max_price": 2180, "unit": "INR / quintal" }
+  ]
+}
